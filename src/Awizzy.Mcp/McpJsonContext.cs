@@ -10,5 +10,9 @@ namespace Awizzy.Mcp;
 [JsonSerializable(typeof(SessionInfo))]
 [JsonSerializable(typeof(IReadOnlyList<SessionInfo>))]
 [JsonSerializable(typeof(SyncInfo))]
+[JsonSerializable(typeof(BranchInfo))]
+[JsonSerializable(typeof(IReadOnlyList<BranchInfo>))]
+[JsonSerializable(typeof(BranchConnectionInfo))]
+[JsonSerializable(typeof(CreateBranchInfo))]
 [JsonSerializable(typeof(string))]
 internal partial class McpJsonContext : JsonSerializerContext;

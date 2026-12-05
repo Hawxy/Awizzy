@@ -18,4 +18,7 @@ public interface IDialogService
 
     /// <summary>Returns the edited settings, or null if cancelled.</summary>
     Task<SettingsResult?> ShowSettingsAsync();
+
+    /// <summary>Opens the Aurora branches window for an active session, or activates it if already open.</summary>
+    void ShowBranches(AwsSession session);
 }

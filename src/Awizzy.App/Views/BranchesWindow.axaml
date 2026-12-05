@@ -1,0 +1,215 @@
+<suki:SukiWindow xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Awizzy.App.ViewModels"
+        xmlns:models="using:Awizzy.Core.Models"
+        xmlns:suki="using:SukiUI.Controls"
+        x:Class="Awizzy.App.Views.BranchesWindow"
+        x:DataType="vm:BranchesWindowViewModel"
+        Title="{Binding Title}"
+        Width="900" Height="700" MinWidth="760" MinHeight="520"
+        CanFullScreen="False" CanPin="False"
+        BackgroundStyle="Flat"
+        WindowStartupLocation="CenterOwner">
+    <suki:SukiWindow.Hosts>
+        <suki:SukiDialogHost Manager="{Binding DialogManager}" />
+    </suki:SukiWindow.Hosts>
+    <suki:SukiWindow.Styles>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.header">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Opacity" Value="0.7" />
+        </Style>
+        <Style Selector="TextBlock.mine">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource SukiPrimaryColor}" />
+        </Style>
+        <Style Selector="Border.panel">
+            <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10,8" />
+        </Style>
+    </suki:SukiWindow.Styles>
+    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="16,12,16,16">
+
+        <!-- Region and cluster -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,150,Auto,*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
+            <TextBlock Grid.Column="0" Text="Region" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Regions}" SelectedItem="{Binding Region}"
+                      HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Aurora PostgreSQL branching is in preview in these regions." />
+            <TextBlock Grid.Column="2" Text="Cluster" VerticalAlignment="Center" Margin="8,0,0,0" />
+            <ComboBox Grid.Column="3" ItemsSource="{Binding Clusters}" SelectedItem="{Binding SelectedCluster}"
+                      HorizontalAlignment="Stretch" PlaceholderText="No Aurora PostgreSQL clusters" />
+            <Button Grid.Column="4" Classes="Flat" Padding="12,0" VerticalAlignment="Stretch"
+                    Command="{Binding LoadCommand}" IsEnabled="{Binding !IsBusy}"
+                    ToolTip.Tip="Refresh clusters and branches"
+                    AutomationProperties.Name="Refresh">
+                <PathIcon Data="{StaticResource IconRefresh}" Width="14" Height="14" />
+            </Button>
+        </Grid>
+
+        <!-- Progress, status, and errors -->
+        <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,8">
+            <ProgressBar IsIndeterminate="True" Height="3" MinHeight="3" IsVisible="{Binding IsBusy}" />
+            <TextBlock Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}"
+                       Foreground="{DynamicResource SukiDangerColor}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasStatus}">
+                <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="Basic" Content="Dismiss" FontSize="12" Padding="6,2"
+                        Command="{Binding DismissStatusCommand}" />
+            </Grid>
+        </StackPanel>
+
+        <!-- Branch list -->
+        <Border Grid.Row="2" Classes="panel" Padding="10,6">
+            <Grid RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,120,120,110,190" Margin="0,0,0,4">
+                    <TextBlock Grid.Column="0" Classes="header" Text="Branch" />
+                    <TextBlock Grid.Column="1" Classes="header" Text="Status" />
+                    <TextBlock Grid.Column="2" Classes="header" Text="Owner" />
+                    <TextBlock Grid.Column="3" Classes="header" Text="Expires" />
+                </Grid>
+                <ScrollViewer Grid.Row="1">
+                    <ItemsControl ItemsSource="{Binding Branches}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:BranchItemViewModel">
+                                <Grid ColumnDefinitions="*,120,120,110,190" Margin="0,4" MinHeight="34">
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <SelectableTextBlock Text="{Binding Endpoint}" FontSize="11" Opacity="0.6"
+                                                             TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding TunnelText}" FontSize="11"
+                                                   Foreground="{DynamicResource SukiPrimaryColor}"
+                                                   IsVisible="{Binding HasTunnel}" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                            Background="{Binding Status, Converter={StaticResource BranchStatusToChipBrush}}"
+                                            CornerRadius="9" Padding="8,2">
+                                        <TextBlock Text="{Binding Status}" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="White" />
+                                    </Border>
+                                    <TextBlock Grid.Column="2" Text="{Binding OwnerText}" VerticalAlignment="Center"
+                                               ToolTip.Tip="{Binding OwnerTip}"
+                                               Classes.mine="{Binding IsMine}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding ExpiresText}" VerticalAlignment="Center"
+                                               ToolTip.Tip="{Binding ExpiresTip}" />
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4"
+                                                VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <Button Classes="Flat" Content="Connect" Padding="10,4"
+                                                IsEnabled="{Binding CanConnect}"
+                                                Command="{Binding $parent[Window].((vm:BranchesWindowViewModel)DataContext).ConnectCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Content="Close tunnel" Padding="8,4" FontSize="12"
+                                                IsVisible="{Binding HasTunnel}"
+                                                Command="{Binding $parent[Window].((vm:BranchesWindowViewModel)DataContext).CloseTunnelCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Content="Delete" Padding="8,4" FontSize="12"
+                                                IsVisible="{Binding CanDelete}"
+                                                Command="{Binding $parent[Window].((vm:BranchesWindowViewModel)DataContext).DeleteCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Grid.Row="1" Classes="hint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Text="No branches of this cluster yet. Create one below."
+                           IsVisible="{Binding HasNoBranches}" />
+                <TextBlock Grid.Row="1" Classes="hint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextAlignment="Center"
+                           Text="No Aurora PostgreSQL clusters found in this region."
+                           IsVisible="{Binding HasNoClusters}" />
+            </Grid>
+        </Border>
+
+        <!-- Create -->
+        <Border Grid.Row="3" Classes="panel" Margin="0,10,0,0" IsEnabled="{Binding HasCluster}">
+            <StackPanel Spacing="6">
+                <TextBlock Classes="header" Text="New branch" />
+                <Grid ColumnDefinitions="*,Auto,110,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" Text="{Binding NewBranchName}"
+                             PlaceholderText="Branch name, e.g. fix-orders-migration" />
+                    <TextBlock Grid.Column="1" Text="TTL (hours)" VerticalAlignment="Center" />
+                    <NumericUpDown Grid.Column="2" Value="{Binding NewBranchTtlHours}" Minimum="1"
+                                   Maximum="{Binding MaxTtlHours}" Increment="1" FormatString="0" />
+                    <Button Grid.Column="3" Classes="Flat" Content="{Binding CreateButtonText}" MinWidth="110"
+                            IsEnabled="{Binding CanCreate}" Command="{Binding CreateCommand}" />
+                </Grid>
+                <TextBlock Classes="hint" Text="{Binding NameHint}"
+                           IsVisible="{Binding NameHint, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <Border IsVisible="{Binding HasConflict}" Padding="10,8" CornerRadius="6"
+                        Background="{DynamicResource SukiLightBackground}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="{Binding ConflictMessage}" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding ConflictBranches}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BranchItemViewModel">
+                                    <Grid ColumnDefinitions="*,120,Auto" Margin="0,2">
+                                        <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Status}" VerticalAlignment="Center"
+                                                   Opacity="0.7" />
+                                        <Button Grid.Column="2" Content="Use this" Padding="10,2" FontSize="12"
+                                                Command="{Binding $parent[Window].((vm:BranchesWindowViewModel)DataContext).UseExistingCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button Content="Cancel" Command="{Binding CancelCreateCommand}" />
+                            <Button Classes="Flat" Content="Create another" Command="{Binding CreateAnotherCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- Connect -->
+        <Border Grid.Row="4" Classes="panel" Margin="0,10,0,0">
+            <StackPanel Spacing="6">
+                <TextBlock Classes="header" Text="Connection" />
+                <Grid ColumnDefinitions="Auto,220,*" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="Database user" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding DbUser}" PlaceholderText="IAM-enabled user" />
+                    <TextBlock Grid.Column="2" Classes="hint" VerticalAlignment="Center"
+                               Text="Needs the rds_iam role. Connect a branch above to get its details." />
+                </Grid>
+
+                <StackPanel Spacing="6" IsVisible="{Binding NeedsBastion}">
+                    <TextBlock Text="{Binding BastionPrompt}" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasBastionCandidates}">
+                        <ComboBox Grid.Column="0" ItemsSource="{Binding BastionCandidates}"
+                                  SelectedItem="{Binding SelectedBastion}" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:BastionCandidate">
+                                    <TextBlock Text="{Binding DisplayName}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="1" Classes="Flat" Content="Use as bastion and connect"
+                                IsEnabled="{Binding !IsBusy}" Command="{Binding UseBastionCommand}" />
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel Spacing="6" IsVisible="{Binding HasConnection}">
+                    <TextBlock Text="{Binding ConnectionTitle}" FontWeight="SemiBold" />
+                    <TextBox Text="{Binding ConnectionString, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas,Menlo,monospace" />
+                    <TextBlock Classes="hint" Text="{Binding PasswordExpiresText}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Copy connection string" Command="{Binding CopyConnectionStringCommand}" />
+                        <Button Content="Copy password" Command="{Binding CopyPasswordCommand}" />
+                        <Button Content="Copy URI with password" Command="{Binding CopyUriCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</suki:SukiWindow>

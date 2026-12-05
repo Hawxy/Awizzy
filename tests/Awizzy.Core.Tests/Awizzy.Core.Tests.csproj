@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Awizzy.Core\Awizzy.Core.csproj" />
     <ProjectReference Include="..\..\src\Awizzy.Mcp\Awizzy.Mcp.csproj" />
+    <ProjectReference Include="..\..\src\Awizzy.App\Awizzy.App.csproj" />
   </ItemGroup>
 </Project>

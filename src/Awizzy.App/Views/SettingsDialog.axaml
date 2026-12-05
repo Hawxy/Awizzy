@@ -39,22 +39,72 @@
                        FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
             <StackPanel Spacing="4" Margin="0,8,0,0"
                         IsVisible="{Binding HasMcpRoles}" IsEnabled="{Binding McpServerEnabled}">
-                <TextBlock Text="Roles excluded from MCP control (still listed, but cannot be started, stopped, or opened in the console):"
+                <TextBlock Text="Excluded roles are still listed, but cannot be started, stopped, or opened in the console. Branching lets MCP create, delete, and connect to Aurora branches as that role."
                            FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
                 <Border BorderBrush="{DynamicResource SukiControlBorderBrush}" BorderThickness="1"
                         CornerRadius="6" Padding="8,4">
-                    <ScrollViewer MaxHeight="140">
-                        <ItemsControl ItemsSource="{Binding McpRoles}">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="*,80,80">
+                            <TextBlock Grid.Column="1" Text="Excluded" FontSize="12" Opacity="0.7" />
+                            <TextBlock Grid.Column="2" Text="Branching" FontSize="12" Opacity="0.7" />
+                        </Grid>
+                        <ScrollViewer MaxHeight="140">
+                            <ItemsControl ItemsSource="{Binding McpRoles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:McpRoleExclusionViewModel">
+                                        <Grid ColumnDefinitions="*,80,80" MinHeight="26">
+                                            <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontSize="12"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <CheckBox Grid.Column="1" IsChecked="{Binding IsExcluded}" />
+                                            <CheckBox Grid.Column="2" IsChecked="{Binding AllowBranching}"
+                                                      IsEnabled="{Binding !IsExcluded}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+        <StackPanel Spacing="4">
+            <TextBlock Text="Aurora branches" />
+            <Grid ColumnDefinitions="*,130" ColumnSpacing="8">
+                <ComboBox Grid.Column="0" ItemsSource="{Binding BranchConnectivityModes}"
+                          SelectedItem="{Binding BranchConnectivity}" HorizontalAlignment="Stretch" />
+                <NumericUpDown Grid.Column="1" Value="{Binding MaxBranchTtlHours}"
+                               Minimum="1" Maximum="2160" Increment="1" FormatString="0" />
+            </Grid>
+            <TextBlock Text="Auto connects directly when the VPC is reachable (Twingate, VPN) and otherwise forwards a local port through SSM on the bastion host set for the VPC below (requires the Session Manager plugin). The number is the longest TTL, in hours, Awizzy will request for a new branch."
+                       FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+            <TextBlock Text="Bastion hosts (one SSM-managed instance per VPC). Ones chosen through MCP are added here."
+                       FontSize="12" Opacity="0.7" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <Border BorderBrush="{DynamicResource SukiControlBorderBrush}" BorderThickness="1"
+                    CornerRadius="6" Padding="8,4">
+                <StackPanel Spacing="4">
+                    <ScrollViewer MaxHeight="110">
+                        <ItemsControl ItemsSource="{Binding BranchBastions}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:McpRoleExclusionViewModel">
-                                    <CheckBox IsChecked="{Binding IsExcluded}" Content="{Binding DisplayName}"
-                                              FontSize="12" MinHeight="26" />
+                                <DataTemplate x:DataType="vm:BranchBastionViewModel">
+                                    <Grid ColumnDefinitions="*,Auto" MinHeight="26">
+                                        <TextBlock Grid.Column="0" Text="{Binding Summary}" FontSize="12"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button Grid.Column="1" Content="Remove" FontSize="12" Padding="8,2"
+                                                Command="{Binding RemoveCommand}" />
+                                    </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                </Border>
-            </StackPanel>
+                    <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
+                        <TextBox Grid.Column="0" Text="{Binding NewBastionVpcId}" PlaceholderText="vpc-..." FontSize="12" />
+                        <TextBox Grid.Column="1" Text="{Binding NewBastionInstanceId}" PlaceholderText="i-..." FontSize="12" />
+                        <Button Grid.Column="2" Content="Add" FontSize="12" Command="{Binding AddBastionCommand}" />
+                    </Grid>
+                    <TextBlock Text="{Binding BastionError}" IsVisible="{Binding BastionError, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               Foreground="{DynamicResource SukiDangerColor}" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </StackPanel>
         <TextBlock x:Name="ErrorText" Foreground="{DynamicResource SukiDangerColor}" TextWrapping="Wrap" IsVisible="False" />
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">

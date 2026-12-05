@@ -18,4 +18,7 @@ public static class AwsRegions
         "me-central-1", "me-south-1",
         "sa-east-1",
     ];
+
+    /// <summary>Regions where Aurora PostgreSQL branching is available (preview).</summary>
+    public static readonly IReadOnlyList<string> AuroraBranching = ["us-east-2", "eu-central-1", "ap-south-1"];
 }

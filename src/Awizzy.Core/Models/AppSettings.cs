@@ -22,4 +22,23 @@ public class AppSettings
 
     /// <summary>Sessions (as AccountId/RoleName keys) the user starred in the session table.</summary>
     public List<string> FavoriteRoles { get; set; } = [];
+
+    /// <summary>Identifies this install as the owner of the branches it creates (awizzy-owner tag),
+    /// so it only reuses or deletes its own.</summary>
+    public Guid InstallationId { get; set; } = Guid.NewGuid();
+
+    /// <summary>Sessions (as AccountId/RoleName keys) allowed to create, delete, and connect to
+    /// Aurora branches through MCP. Opt-in, since branches copy the source cluster's data.</summary>
+    public List<string> BranchingEnabledRoles { get; set; } = [];
+
+    /// <summary>Longest TTL Awizzy will request for a new branch.</summary>
+    public TimeSpan MaxBranchTtl { get; set; } = TimeSpan.FromHours(24);
+
+    public BranchConnectivityMode BranchConnectivity { get; set; } = BranchConnectivityMode.Auto;
+
+    /// <summary>SSM-managed bastion hosts used for branch port forwarding, at most one per VPC.</summary>
+    public List<BranchBastion> BranchBastions { get; set; } = [];
+
+    /// <summary>Database user the branches window last connected as.</summary>
+    public string? BranchDbUser { get; set; }
 }

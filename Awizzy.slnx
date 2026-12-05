@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/Solution/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="docs/main-window.png" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Awizzy.App/Awizzy.App.csproj" />
     <Project Path="src/Awizzy.Core/Awizzy.Core.csproj" />

@@ -12,6 +12,8 @@ namespace Awizzy.App.Services;
 
 public class DialogService(IServiceProvider services) : IDialogService
 {
+    private readonly Dictionary<Guid, BranchesWindow> _branchWindows = [];
+
     private static Window Owner =>
         (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow
         ?? throw new InvalidOperationException("Main window is not available.");
@@ -57,6 +59,7 @@ public class DialogService(IServiceProvider services) : IDialogService
         var settings = workspace.Settings;
         var resolver = services.GetRequiredService<Awizzy.Core.AwsFiles.CredentialsFilePathResolver>();
         var excluded = settings.McpExcludedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var branching = settings.BranchingEnabledRoles.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var listedKeys = workspace.Sessions.Select(s => s.RoleKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var viewModel = new SettingsDialogViewModel
         {
@@ -70,14 +73,47 @@ public class DialogService(IServiceProvider services) : IDialogService
                 .OrderBy(s => s.AccountName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(s => s.RoleName, StringComparer.OrdinalIgnoreCase)
                 .Select(s => new McpRoleExclusionViewModel(
-                    s.DisplayName, s.RoleKey, excluded.Contains(s.RoleKey)))
+                    s.DisplayName, s.RoleKey, excluded.Contains(s.RoleKey), branching.Contains(s.RoleKey)))
                 .ToList(),
             UnlistedMcpExclusions = settings.McpExcludedRoles
                 .Where(key => !listedKeys.Contains(key))
                 .ToList(),
+            UnlistedBranchingRoles = settings.BranchingEnabledRoles
+                .Where(key => !listedKeys.Contains(key))
+                .ToList(),
+            BranchConnectivity = settings.BranchConnectivity,
+            MaxBranchTtlHours = (decimal)settings.MaxBranchTtl.TotalHours,
         };
+        viewModel.LoadBastions(settings.BranchBastions);
         var dialog = new SettingsDialog { DataContext = viewModel };
         return await dialog.ShowDialog<SettingsResult?>(Owner);
+    }
+
+    public void ShowBranches(AwsSession session)
+    {
+        if (_branchWindows.TryGetValue(session.Id, out var open))
+        {
+            open.Activate();
+            return;
+        }
+
+        var viewModel = new BranchesWindowViewModel(
+            session,
+            services.GetRequiredService<WorkspaceState>(),
+            services.GetRequiredService<IAuroraBranchService>(),
+            services.GetRequiredService<IBranchConnectivity>(),
+            services.GetRequiredService<IClipboardService>(),
+            services.GetRequiredService<IMainThreadDispatcher>(),
+            services.GetRequiredService<TimeProvider>());
+        var window = new BranchesWindow { DataContext = viewModel };
+        window.Opened += (_, _) => viewModel.LoadCommand.Execute(null);
+        window.Closed += (_, _) =>
+        {
+            _branchWindows.Remove(session.Id);
+            viewModel.Dispose();
+        };
+        _branchWindows[session.Id] = window;
+        window.Show(Owner);
     }
 
     public async Task<SessionOptionsResult?> ShowSessionOptionsAsync(AwsSession session)

@@ -116,7 +116,7 @@
                     <ColumnDefinition Width="Auto" SharedSizeGroup="ProfileColumn" />
                     <ColumnDefinition Width="115" />
                     <ColumnDefinition Width="125" />
-                    <ColumnDefinition Width="195" />
+                    <ColumnDefinition Width="232" />
                 </Grid.ColumnDefinitions>
                 <Button Grid.Column="0" Classes="Basic" Padding="3"
                         HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -185,6 +185,13 @@
                             Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenConsoleCommand}"
                             CommandParameter="{Binding}">
                         <PathIcon Data="{StaticResource IconGlobe}" Width="14" Height="14" />
+                    </Button>
+                    <Button Classes="Basic" Padding="8,5" ToolTip.Tip="Aurora branches"
+                            AutomationProperties.Name="Aurora branches"
+                            IsVisible="{Binding IsActive}"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenBranchesCommand}"
+                            CommandParameter="{Binding}">
+                        <PathIcon Data="{StaticResource IconDatabase}" Width="14" Height="14" />
                     </Button>
                     <Button Classes="Basic" Padding="8,5" ToolTip.Tip="Copy…">
                         <PathIcon Data="{StaticResource IconCopy}" Width="14" Height="14" />
@@ -353,7 +360,7 @@
                     <ColumnDefinition Width="Auto" SharedSizeGroup="ProfileColumn" />
                     <ColumnDefinition Width="115" />
                     <ColumnDefinition Width="125" />
-                    <ColumnDefinition Width="195" />
+                    <ColumnDefinition Width="232" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <Button Content="{Binding AccountHeader}" Classes="Basic sortHeader"

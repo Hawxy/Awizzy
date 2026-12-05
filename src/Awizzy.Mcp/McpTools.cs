@@ -173,33 +173,13 @@ public class McpTools(
         s.State.ToString(), s.CredentialsExpireAt, s.ErrorMessage, IsControlDisabled(s));
 
     private bool IsControlDisabled(AwsSession session) =>
-        state.Workspace.Settings.McpExcludedRoles.Contains(session.RoleKey, StringComparer.OrdinalIgnoreCase);
+        McpSessionLookup.IsControlDisabled(state.Workspace, session);
 
-    private void EnsureControllable(AwsSession session)
-    {
-        if (IsControlDisabled(session))
-            throw new McpException(
-                $"{session.DisplayName} is excluded from MCP control in the Awizzy settings.");
-    }
+    private void EnsureControllable(AwsSession session) =>
+        McpSessionLookup.EnsureControllable(state.Workspace, session);
 
-    private AwsSession ResolveSession(string account, string role)
-    {
-        var matches = state.Workspace.Sessions
-            .Where(s =>
-                (string.Equals(s.AccountId, account, StringComparison.OrdinalIgnoreCase)
-                 || string.Equals(s.AccountName, account, StringComparison.OrdinalIgnoreCase))
-                && string.Equals(s.RoleName, role, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        return matches.Count switch
-        {
-            1 => matches[0],
-            0 => throw new McpException(
-                $"No session matches account '{account}' and role '{role}'. Use list_sessions to see what exists."),
-            _ => throw new McpException(
-                $"Multiple sessions match account '{account}' and role '{role}'; pass the 12-digit account id instead of the name."),
-        };
-    }
+    private AwsSession ResolveSession(string account, string role) =>
+        McpSessionLookup.Resolve(state.Workspace, account, role);
 
     private SsoIntegration ResolveIntegration(string alias) =>
         state.Workspace.Integrations.FirstOrDefault(i =>

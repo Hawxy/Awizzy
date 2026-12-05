@@ -3,6 +3,7 @@ using Awizzy.Core.Abstractions;
 using Awizzy.Core.AwsFiles;
 using Awizzy.Core.Persistence;
 using Awizzy.Core.Services;
+using Awizzy.Core.Services.Branching;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Awizzy.Core;
@@ -43,6 +44,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWebConsoleUrlService>(_ => new WebConsoleUrlService(new HttpClient()));
         services.AddSingleton<ISessionManager, SessionManager>();
         services.AddSingleton<IIntegrationService, IntegrationService>();
+        services.AddSingleton<IAwsClientFactory, AwsClientFactory>();
+        services.AddSingleton<ITcpProbe, TcpProbe>();
+        services.AddSingleton<ISessionManagerPlugin, SessionManagerPlugin>();
+        services.AddSingleton<IPortForwardTunnelFactory, SsmPortForwardTunnelFactory>();
+        services.AddSingleton<IBranchConnectivity, BranchConnectivity>();
+        services.AddSingleton<IAuroraBranchService, AuroraBranchService>();
         services.AddHostedService<CredentialRefreshService>();
         return services;
     }

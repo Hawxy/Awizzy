@@ -71,6 +71,8 @@ public class App : Application
                 services.AddSingleton<Mcp.IMcpServerHost, Mcp.McpServerHost>();
                 services.AddSingleton<Services.UpdateService>();
                 services.AddSingleton<MainWindowViewModel>();
+                if (isDemo)
+                    services.AddSingleton<Core.Abstractions.IAuroraBranchService, DemoBranchService>();
             })
             .Build();
 

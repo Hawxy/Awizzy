@@ -31,6 +31,7 @@ public class McpServerHost(
     ISessionManager sessionManager,
     IIntegrationService integrationService,
     IWebConsoleUrlService consoleUrlService,
+    IAuroraBranchService branchService,
     TimeProvider time,
     McpChangeNotifier notifier,
     IMainThreadDispatcher mainThreadDispatcher) : IMcpServerHost, IDisposable
@@ -58,10 +59,12 @@ public class McpServerHost(
             builder.Services.AddSingleton(sessionManager);
             builder.Services.AddSingleton(integrationService);
             builder.Services.AddSingleton(consoleUrlService);
+            builder.Services.AddSingleton(branchService);
             builder.Services.AddSingleton(time);
             builder.Services.AddSingleton(notifier);
             builder.Services.AddSingleton(mainThreadDispatcher);
             builder.Services.AddSingleton<McpTools>();
+            builder.Services.AddSingleton<BranchTools>();
             // Source-generated serializer metadata keeps tool marshaling Native AOT compatible.
             var toolSerializerOptions = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
             toolSerializerOptions.TypeInfoResolverChain.Add(McpJsonContext.Default);
@@ -72,7 +75,8 @@ public class McpServerHost(
                     Version = "1.0.0",
                 })
                 .WithHttpTransport()
-                .WithTools<McpTools>(toolSerializerOptions);
+                .WithTools<McpTools>(toolSerializerOptions)
+                .WithTools<BranchTools>(toolSerializerOptions);
 
             var app = builder.Build();
 

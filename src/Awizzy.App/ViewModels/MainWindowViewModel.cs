@@ -141,7 +141,7 @@ public partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ProfileHeader))]
     [NotifyPropertyChangedFor(nameof(RegionHeader))]
     [NotifyPropertyChangedFor(nameof(StatusHeader))]
-    private SessionSortColumn _sortColumn = SessionSortColumn.Account;
+    public partial SessionSortColumn SortColumn { get; set; } = SessionSortColumn.Account;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccountHeader))]
@@ -149,7 +149,7 @@ public partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ProfileHeader))]
     [NotifyPropertyChangedFor(nameof(RegionHeader))]
     [NotifyPropertyChangedFor(nameof(StatusHeader))]
-    private bool _sortAscending = true;
+    public partial bool SortAscending { get; set; } = true;
 
     public bool HasNoSessions => _state.Workspace.Sessions.Count == 0;
 
@@ -391,6 +391,10 @@ public partial class MainWindowViewModel : ObservableObject
             settings.McpServerEnabled = result.McpServerEnabled;
             settings.McpServerPort = result.McpServerPort;
             settings.McpExcludedRoles = result.McpExcludedRoles.ToList();
+            settings.BranchingEnabledRoles = result.BranchingEnabledRoles.ToList();
+            settings.BranchConnectivity = result.BranchConnectivity;
+            settings.MaxBranchTtl = result.MaxBranchTtl;
+            settings.BranchBastions = result.BranchBastions.ToList();
             await _state.SaveAsync();
             ThemeApplier.Apply(result.Theme);
             RebuildSessions();
@@ -456,6 +460,9 @@ public partial class MainWindowViewModel : ObservableObject
             ShowToast(label, "MCP setup command copied to clipboard.", NotificationType.Information);
         });
     }
+
+    [RelayCommand]
+    private void OpenBranches(SessionItemViewModel item) => _dialogService.ShowBranches(item.Session);
 
     [RelayCommand]
     private async Task EditSessionAsync(SessionItemViewModel item)
