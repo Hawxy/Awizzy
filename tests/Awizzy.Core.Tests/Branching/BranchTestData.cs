@@ -63,8 +63,9 @@ internal static class BranchTestData
         ],
     };
 
-    public static AuroraBranch Model(string name, bool createdByAwizzy = true, Guid? owner = null) =>
-        AuroraBranchService.ToModel(Branch(name, createdByAwizzy, owner: owner));
+    public static AuroraBranch Model(
+        string name, bool createdByAwizzy = true, string status = "available", Guid? owner = null) =>
+        AuroraBranchService.ToModel(Branch(name, createdByAwizzy, status, owner));
 
     public static void ReturnsBranch(IAmazonRDS rds, params Branch[] branches) =>
         rds.DescribeBranchesAsync(Arg.Any<DescribeBranchesRequest>(), Arg.Any<CancellationToken>())

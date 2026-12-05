@@ -90,11 +90,17 @@ public partial class SettingsDialogViewModel : ObservableObject
     [ObservableProperty]
     private string? _bastionError;
 
+    public static decimal MinBranchTtlHours => (decimal)BranchTtl.Min.TotalHours;
+    public static decimal MaxAllowedBranchTtlHours => (decimal)BranchTtl.Max.TotalHours;
+
     public void LoadBastions(IEnumerable<BranchBastion> bastions)
     {
         foreach (var bastion in bastions)
-            BranchBastions.Add(new BranchBastionViewModel(bastion, b => BranchBastions.Remove(b)));
+            AddBastionRow(bastion);
     }
+
+    private void AddBastionRow(BranchBastion bastion) =>
+        BranchBastions.Add(new BranchBastionViewModel(bastion, b => BranchBastions.Remove(b)));
 
     /// <summary>Adds a bastion for a VPC, replacing any existing one for the same VPC.</summary>
     [RelayCommand]
@@ -110,8 +116,7 @@ public partial class SettingsDialogViewModel : ObservableObject
 
         foreach (var existing in BranchBastions.Where(b => b.Bastion.VpcId == vpcId).ToList())
             BranchBastions.Remove(existing);
-        BranchBastions.Add(new BranchBastionViewModel(
-            new BranchBastion(vpcId, instanceId), b => BranchBastions.Remove(b)));
+        AddBastionRow(new BranchBastion(vpcId, instanceId));
         NewBastionVpcId = string.Empty;
         NewBastionInstanceId = string.Empty;
         BastionError = null;
@@ -139,9 +144,9 @@ public partial class SettingsDialogViewModel : ObservableObject
         if (McpServerPort is not { } port || port is < 1024 or > 65535)
             throw new ArgumentException("MCP server port must be between 1024 and 65535.");
 
-        // RDS accepts branch TTLs from 1 hour to 90 days.
-        if (MaxBranchTtlHours is not { } ttlHours || ttlHours is < 1 or > 2160)
-            throw new ArgumentException("Maximum branch TTL must be between 1 and 2160 hours.");
+        if (MaxBranchTtlHours is not { } ttlHours || ttlHours < MinBranchTtlHours || ttlHours > MaxAllowedBranchTtlHours)
+            throw new ArgumentException(
+                $"Maximum branch TTL must be between {MinBranchTtlHours} and {MaxAllowedBranchTtlHours} hours.");
 
         var path = CredentialsFilePath.Trim();
         return new SettingsResult(

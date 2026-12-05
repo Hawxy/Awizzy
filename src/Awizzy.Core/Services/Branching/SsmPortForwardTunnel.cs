@@ -48,10 +48,7 @@ public class SsmPortForwardTunnelFactory(
             ?? throw new InvalidOperationException(
                 $"The AWS Session Manager plugin is not installed; install it ({SessionManagerPlugin.InstallUrl}) "
                 + "or connect Twingate.");
-        var session = state.Workspace.Sessions.FirstOrDefault(s => s.Id == options.SessionId)
-                      ?? throw new InvalidOperationException("Session not found.");
-        var credentials = sessionManager.GetCachedCredentials(options.SessionId)
-                          ?? throw new InvalidOperationException($"Session {session.DisplayName} is not active; start it first.");
+        var (session, credentials) = state.RequireActive(sessionManager, options.SessionId);
 
         var localPort = FindFreeLoopbackPort();
         var parameters = new Dictionary<string, List<string>>

@@ -21,8 +21,6 @@ public partial class AuroraBranchService(
     public const string CreatedByTagValue = "awizzy";
     public const string OwnerTagKey = "awizzy-owner";
 
-    private static readonly TimeSpan DefaultTtl = TimeSpan.FromHours(24);
-    private static readonly TimeSpan MinTtl = TimeSpan.FromHours(1);
     private static readonly TimeSpan AuthTokenLifetime = TimeSpan.FromMinutes(15);
 
     public async Task<IReadOnlyList<string>> ListClustersAsync(
@@ -81,8 +79,8 @@ public partial class AuroraBranchService(
         else
         {
             var maxTtl = state.Workspace.Settings.MaxBranchTtl;
-            var ttl = options.Ttl ?? (DefaultTtl < maxTtl ? DefaultTtl : maxTtl);
-            if (ttl < MinTtl)
+            var ttl = options.Ttl ?? BranchTtl.DefaultFor(maxTtl);
+            if (ttl < BranchTtl.Min)
                 throw new ArgumentException("Branch TTL must be at least 1 hour.");
             if (ttl > maxTtl)
                 throw new ArgumentException(
@@ -95,26 +93,8 @@ public partial class AuroraBranchService(
 
         using var rds = CreateRdsClient(sessionId, options.Region);
         var existing = await DescribeClusterBranchesAsync(rds, options.Cluster, ct);
-
-        // RDS treats names case-insensitively within a cluster.
-        var sameName = existing.FirstOrDefault(b => string.Equals(b.Name, options.Name, StringComparison.OrdinalIgnoreCase));
-        if (sameName is not null)
-        {
-            if (!sameName.IsOwnedBy(installationId))
-                throw new InvalidOperationException(
-                    $"A branch named '{sameName.Name}' already exists on '{options.Cluster}' and belongs to someone else; choose another name.");
-            if (sameName.IsGone)
-                throw new InvalidOperationException(
-                    $"Branch '{sameName.Name}' is {sameName.Status}; choose another name.");
-            return new BranchCreateResult(sameName, Created: false);
-        }
-
-        if (!options.AllowAdditional)
-        {
-            var mine = existing.Where(b => b.IsOwnedBy(installationId) && !b.IsGone).ToList();
-            if (mine.Count > 0)
-                throw new ExistingBranchesException(options.Cluster, mine);
-        }
+        if (BranchReuse.Resolve(existing, options.Cluster, options.Name, installationId, options.AllowAdditional) is { } reused)
+            return new BranchCreateResult(reused, Created: false);
 
         // The owner id only matters once a branch carries it, so make sure it is on disk.
         await state.SaveAsync(ct);
@@ -139,14 +119,14 @@ public partial class AuroraBranchService(
         var response = await rds.DeleteBranchAsync(
             new DeleteBranchRequest { BranchName = existing.Name, DBClusterIdentifier = cluster }, ct);
         logger.LogInformation("Deleted branch {Branch} of {Cluster}.", existing.Name, cluster);
-        return response.Branch is null ? existing with { Status = "deleting" } : ToModel(response.Branch);
+        return response.Branch is null ? existing with { Status = BranchStatus.Deleting.Value } : ToModel(response.Branch);
     }
 
     public async Task<BranchConnection> ConnectAsync(
         Guid sessionId, string region, string cluster, string branch, string dbUser,
         string? bastionInstanceId = null, CancellationToken ct = default)
     {
-        var credentials = GetCredentials(sessionId);
+        var (_, credentials) = state.RequireActive(sessionManager, sessionId);
         AuroraBranch existing;
         using (var rds = clients.CreateRdsClient(credentials, region))
             existing = await DescribeOneAsync(rds, cluster, branch, ct);
@@ -174,7 +154,6 @@ public partial class AuroraBranchService(
         branch.BranchName,
         branch.BranchArn,
         ClusterIdentifierFromArn(branch.RootArn),
-        branch.SourceArn,
         branch.Status?.Value ?? "unknown",
         branch.Endpoint,
         branch.Port ?? 5432,
@@ -228,15 +207,7 @@ public partial class AuroraBranchService(
         };
 
     private IAmazonRDS CreateRdsClient(Guid sessionId, string region) =>
-        clients.CreateRdsClient(GetCredentials(sessionId), region);
-
-    private RoleCredentialSet GetCredentials(Guid sessionId)
-    {
-        var session = state.Workspace.Sessions.FirstOrDefault(s => s.Id == sessionId)
-                      ?? throw new InvalidOperationException("Session not found.");
-        return sessionManager.GetCachedCredentials(sessionId)
-               ?? throw new InvalidOperationException($"Session {session.DisplayName} is not active; start it first.");
-    }
+        clients.CreateRdsClient(state.RequireActive(sessionManager, sessionId).Credentials, region);
 
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9-]{0,62}$")]
     private static partial Regex BranchNamePattern();

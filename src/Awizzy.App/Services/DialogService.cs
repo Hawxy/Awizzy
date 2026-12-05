@@ -46,12 +46,7 @@ public class DialogService(IServiceProvider services) : IDialogService
     }
 
     public Task<bool> ConfirmAsync(string title, string message) =>
-        services.GetRequiredService<ISukiDialogManager>()
-            .CreateDialog()
-            .WithTitle(title)
-            .WithContent(message)
-            .WithYesNoResult("OK", "Cancel")
-            .TryShowAsync();
+        services.GetRequiredService<ISukiDialogManager>().ConfirmAsync(title, message);
 
     public async Task<SettingsResult?> ShowSettingsAsync()
     {

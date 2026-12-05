@@ -44,7 +44,7 @@ public class BranchTools(
 {
     [McpServerTool(Name = "list_branches")]
     [Description("Lists Aurora PostgreSQL database branches visible to an active session in a region. "
-                 + "Branching is in preview in us-east-2, eu-central-1 and ap-south-1.")]
+                 + "Branching is in preview in " + AwsRegions.AuroraBranchingText + ".")]
     public Task<IReadOnlyList<BranchInfo>> ListBranches(
         [Description("Account id or account name.")] string account,
         [Description("Role name.")] string role,
@@ -88,23 +88,20 @@ public class BranchTools(
                 region, cluster, name,
                 ttlHours is { } hours ? TimeSpan.FromHours(hours) : null,
                 sourceBranch, maxCapacity, allowAdditional);
-            try
+            var result = await Run(session, "create the branch", async () =>
             {
-                var result = await branches.CreateBranchAsync(session.Id, options, ct);
-                return new CreateBranchInfo(ToInfo(result.Branch), AlreadyExisted: !result.Created);
-            }
-            catch (ExistingBranchesException ex)
-            {
-                throw new McpException(
-                    $"You already have {ex.Branches.Count} branch(es) of '{ex.Cluster}': "
-                    + string.Join(", ", ex.Branches.Select(b => $"{b.Name} ({b.Status}, expires {b.ExpiresAt:u})"))
-                    + ". Reuse one with get_branch_connection. Only if the user explicitly wants another branch, "
-                    + "call create_branch again with allowAdditional=true.");
-            }
-            catch (Exception ex) when (ex is not McpException)
-            {
-                throw new McpException($"Could not create the branch as {session.DisplayName}: {ex.Message}");
-            }
+                try
+                {
+                    return await branches.CreateBranchAsync(session.Id, options, ct);
+                }
+                catch (ExistingBranchesException ex)
+                {
+                    throw new McpException(
+                        $"You already have {ex.Summary}. Reuse one with get_branch_connection. Only if the user "
+                        + "explicitly wants another branch, call create_branch again with allowAdditional=true.");
+                }
+            });
+            return new CreateBranchInfo(ToInfo(result.Branch), AlreadyExisted: !result.Created);
         });
 
     [McpServerTool(Name = "delete_branch")]
@@ -188,5 +185,6 @@ public class BranchTools(
 
     private BranchInfo ToInfo(AuroraBranch b) => new(
         b.Name, b.ClusterIdentifier, b.Status, b.Endpoint, b.Port, b.IamAuthEnabled,
-        b.CreatedAt, b.ExpiresAt, b.CreatedByAwizzy, b.IsOwnedBy(state.Workspace.Settings.InstallationId), b.Arn);
+        b.CreatedAt, b.ExpiresAt, b.CreatedByAwizzy,
+        b.OwnershipFor(state.Workspace.Settings.InstallationId) == BranchOwnership.Mine, b.Arn);
 }

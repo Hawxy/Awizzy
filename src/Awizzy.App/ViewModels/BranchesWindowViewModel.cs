@@ -46,19 +46,14 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
         _time = time;
 
         var settings = state.Workspace.Settings;
-        Regions = AwsRegions.AuroraBranching.Contains(session.Region)
-            ? AwsRegions.AuroraBranching
-            : [.. AwsRegions.AuroraBranching, session.Region];
-        _region = AwsRegions.AuroraBranching.Contains(session.Region) ? session.Region : AwsRegions.AuroraBranching[0];
+        var branchingRegion = AwsRegions.AuroraBranching.Contains(session.Region);
+        Regions = branchingRegion ? AwsRegions.AuroraBranching : [.. AwsRegions.AuroraBranching, session.Region];
+        _region = branchingRegion ? session.Region : AwsRegions.AuroraBranching[0];
         _dbUser = settings.BranchDbUser ?? string.Empty;
-        MaxTtlHours = Math.Max(1, (decimal)settings.MaxBranchTtl.TotalHours);
-        _newBranchTtlHours = Math.Min(24, MaxTtlHours);
+        MaxTtlHours = (decimal)settings.MaxBranchTtl.TotalHours;
+        _newBranchTtlHours = (decimal)BranchTtl.DefaultFor(settings.MaxBranchTtl).TotalHours;
 
-        ConfirmAsync = (title, message) => DialogManager.CreateDialog()
-            .WithTitle(title)
-            .WithContent(message)
-            .WithYesNoResult("Delete", "Cancel")
-            .TryShowAsync();
+        ConfirmAsync = (title, message) => DialogManager.ConfirmAsync(title, message, "Delete");
 
         _connectivity.TunnelsChanged += OnTunnelsChanged;
     }
@@ -97,7 +92,6 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
     private bool _isBusy;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLoaded))]
     private bool _isLoaded;
 
     [ObservableProperty]
@@ -134,38 +128,30 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
         nameof(HasConnection), nameof(ConnectionTitle), nameof(ConnectionString), nameof(PasswordExpiresText))]
     private BranchConnection? _connection;
 
-    public bool HasLoaded => IsLoaded;
     public bool HasCluster => SelectedCluster is not null;
     public bool HasError => ErrorMessage is not null;
     public bool HasStatus => StatusMessage is not null;
     public bool HasConflict => ConflictMessage is not null;
     public bool NeedsBastion => BastionPrompt is not null;
-    public bool HasBastionCandidates => NeedsBastion && BastionCandidates.Count > 0;
+    public bool HasBastionCandidates => BastionCandidates.Count > 0;
     public bool HasConnection => Connection is not null;
     public bool HasNoBranches => IsLoaded && HasCluster && Branches.Count == 0;
     public bool HasNoClusters => IsLoaded && Clusters.Count == 0;
 
     public bool CanCreate => !IsBusy && HasCluster && NewBranchName.Trim().Length > 0;
 
-    /// <summary>The branch of the selected cluster that the typed name refers to, if any;
-    /// RDS compares names case-insensitively.</summary>
+    /// <summary>The branch of the selected cluster that the typed name refers to, if any.</summary>
     private AuroraBranch? NameMatch =>
         SelectedCluster is null || NewBranchName.Trim() is not { Length: > 0 } name
             ? null
-            : _all.FirstOrDefault(b =>
-                string.Equals(b.ClusterIdentifier, SelectedCluster, StringComparison.Ordinal)
-                && string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase));
+            : BranchReuse.FindSameName(ClusterBranches(SelectedCluster), name);
 
     public string CreateButtonText =>
-        NameMatch is { } match && match.IsOwnedBy(InstallationId) && !match.IsGone ? "Use existing" : "Create";
+        NameMatch is { } match && BranchReuse.NameConflict(match, InstallationId) is null ? "Use existing" : "Create";
 
-    public string? NameHint => NameMatch switch
-    {
-        null => null,
-        { } m when !m.IsOwnedBy(InstallationId) => $"'{m.Name}' is taken by a branch you don't own; choose another name.",
-        { IsGone: true } m => $"'{m.Name}' is {m.Status}; choose another name.",
-        { } m => $"You already have '{m.Name}'; it will be reused.",
-    };
+    public string? NameHint => NameMatch is { } m
+        ? BranchReuse.NameConflict(m, InstallationId) ?? $"You already have '{m.Name}'; it will be reused."
+        : null;
 
     public string ConnectionTitle => Connection is not { } c
         ? string.Empty
@@ -184,8 +170,10 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
     [RelayCommand]
     private Task LoadAsync() => RunAsync(async () =>
     {
-        var clusters = await _branches.ListClustersAsync(_session.Id, Region);
-        var branches = await _branches.ListBranchesAsync(_session.Id, Region, null);
+        var clustersTask = _branches.ListClustersAsync(_session.Id, Region);
+        var branchesTask = _branches.ListBranchesAsync(_session.Id, Region, null);
+        await Task.WhenAll(clustersTask, branchesTask);
+        var (clusters, branches) = (clustersTask.Result, branchesTask.Result);
 
         // Branches can outlive access to their cluster's description; keep them reachable.
         var all = clusters
@@ -201,14 +189,19 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
 
         _all = branches.ToList();
         IsLoaded = true;
-        SelectedCluster = previous is not null && all.Contains(previous)
+        var target = previous is not null && all.Contains(previous)
             ? previous
             : _all.Where(b => !b.IsGone)
                   .OrderByDescending(b => b.IsOwnedBy(InstallationId))
                   .Select(b => b.ClusterIdentifier)
                   .FirstOrDefault(c => c.Length > 0)
               ?? all.FirstOrDefault();
-        ShowBranches();
+
+        // A changed selection shows its branches through OnSelectedClusterChanged.
+        if (target == SelectedCluster)
+            ShowBranches();
+        else
+            SelectedCluster = target;
         OnPropertyChanged(nameof(HasNoClusters));
     });
 
@@ -261,7 +254,7 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
                     NewBranchTtlHours is { } hours ? TimeSpan.FromHours((double)hours) : null,
                     AllowAdditional: allowAdditional);
                 var result = await _branches.CreateBranchAsync(_session.Id, options);
-                await ReloadBranchesAsync();
+                ShowBranches(result.Branch);
                 NewBranchName = string.Empty;
                 StatusMessage = result.Created
                     ? $"Creating '{result.Branch.Name}'. It usually takes a few minutes; the list refreshes until it is available."
@@ -270,7 +263,7 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
             catch (ExistingBranchesException ex)
             {
                 foreach (var branch in ex.Branches)
-                    ConflictBranches.Add(CreateItem(branch));
+                    ConflictBranches.Add(new BranchItemViewModel(branch, InstallationId, _time));
                 ConflictMessage = ex.Branches.Count == 1
                     ? $"You already have a branch of {ex.Cluster}. Use it, or create '{name}' as well?"
                     : $"You already have {ex.Branches.Count} branches of {ex.Cluster}. Use one, or create '{name}' as well?";
@@ -289,12 +282,12 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
 
         await RunAsync(async () =>
         {
-            await _branches.DeleteBranchAsync(_session.Id, Region, item.Cluster, item.Name);
+            var deleting = await _branches.DeleteBranchAsync(_session.Id, Region, item.Cluster, item.Name);
             if (Connection?.Branch.Arn == item.Arn)
                 Connection = null;
             if (_bastionTarget?.Arn == item.Arn)
                 ClearBastionPrompt();
-            await ReloadBranchesAsync();
+            ShowBranches(deleting);
             StatusMessage = $"Deleting '{item.Name}'.";
         });
     }
@@ -363,14 +356,8 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
         CopyAsync(Connection?.AuthToken, "Password copied. Treat it as a credential.");
 
     [RelayCommand]
-    private Task CopyUriAsync()
-    {
-        if (Connection is not { } c)
-            return Task.CompletedTask;
-        var password = c.AuthToken is { } token ? ":" + Uri.EscapeDataString(token) : string.Empty;
-        var uri = $"postgresql://{Uri.EscapeDataString(c.User)}{password}@{c.Route.Host}:{c.Route.Port}?sslmode={c.Route.SslMode}";
-        return CopyAsync(uri, "Connection URI copied. It includes the password.");
-    }
+    private Task CopyUriAsync() =>
+        CopyAsync(Connection?.Uri, "Connection URI copied. It includes the password.");
 
     [RelayCommand]
     private void DismissStatus() => StatusMessage = null;
@@ -390,17 +377,27 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
         ShowBranches();
     }
 
-    private void ShowBranches()
+    private IEnumerable<AuroraBranch> ClusterBranches(string cluster) =>
+        _all.Where(b => string.Equals(b.ClusterIdentifier, cluster, StringComparison.Ordinal));
+
+    /// <summary>Rebuilds the list, first merging in a branch a create or delete call returned.</summary>
+    private void ShowBranches(AuroraBranch? changed = null)
     {
+        if (changed is not null)
+        {
+            _all.RemoveAll(b => b.Arn == changed.Arn);
+            _all.Add(changed);
+        }
+
         Branches.Clear();
         if (SelectedCluster is { } cluster)
         {
-            foreach (var branch in _all
-                         .Where(b => string.Equals(b.ClusterIdentifier, cluster, StringComparison.Ordinal))
+            var tunnels = _connectivity.Tunnels.ToDictionary(t => t.BranchArn, StringComparer.Ordinal);
+            foreach (var branch in ClusterBranches(cluster)
                          .OrderByDescending(b => b.IsOwnedBy(InstallationId))
                          .ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase))
             {
-                Branches.Add(CreateItem(branch));
+                Branches.Add(new BranchItemViewModel(branch, InstallationId, _time) { Tunnel = tunnels.GetValueOrDefault(branch.Arn) });
             }
         }
 
@@ -410,17 +407,11 @@ public sealed partial class BranchesWindowViewModel : ObservableObject, IDisposa
         SchedulePoll();
     }
 
-    private BranchItemViewModel CreateItem(AuroraBranch branch) =>
-        new(branch, InstallationId, _time)
-        {
-            Tunnel = _connectivity.Tunnels.FirstOrDefault(t => t.BranchArn == branch.Arn),
-        };
-
     private void SchedulePoll()
     {
         _pollTimer?.Dispose();
         _pollTimer = null;
-        if (_disposed || !Branches.Any(b => b.IsTransitional))
+        if (_disposed || !Branches.Any(b => b.Branch.IsTransitional))
             return;
 
         _pollTimer = _time.CreateTimer(

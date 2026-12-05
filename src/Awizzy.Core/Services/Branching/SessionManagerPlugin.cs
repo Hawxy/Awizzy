@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace Awizzy.Core.Services.Branching;
@@ -33,6 +34,9 @@ public class SessionManagerPlugin : ISessionManagerPlugin
     private static readonly string ExecutableName =
         OperatingSystem.IsWindows() ? "session-manager-plugin.exe" : "session-manager-plugin";
 
+    /// <summary>Versions by executable path, so each tunnel start skips the extra process.</summary>
+    private readonly ConcurrentDictionary<string, Version> _versions = new(StringComparer.Ordinal);
+
     public string? FindExecutable()
     {
         var pathDirectories = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
@@ -55,12 +59,16 @@ public class SessionManagerPlugin : ISessionManagerPlugin
 
     public async Task<Version?> GetVersionAsync(string executable, CancellationToken ct)
     {
+        if (_versions.TryGetValue(executable, out var cached))
+            return cached;
+
         var startInfo = CreateStartInfo(executable);
         startInfo.ArgumentList.Add("--version");
         var output = await Process.RunAndCaptureTextAsync(startInfo, ct);
-        return output.ExitStatus.ExitCode == 0 && Version.TryParse(output.StandardOutput.Trim(), out var version)
-            ? version
-            : null;
+        if (output.ExitStatus.ExitCode != 0 || !Version.TryParse(output.StandardOutput.Trim(), out var version))
+            return null;
+        _versions[executable] = version;
+        return version;
     }
 
     public IPluginProcess Start(

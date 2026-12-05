@@ -48,11 +48,7 @@ public class SessionItemViewModel(AwsSession session, TimeProvider time, Func<Aw
             if (Session.CredentialsExpireAt is not { } expiry || !IsActive)
                 return string.Empty;
             var remaining = expiry - time.GetUtcNow();
-            if (remaining <= TimeSpan.Zero)
-                return "expired";
-            return remaining.TotalHours >= 1
-                ? $"expires in {(int)remaining.TotalHours}h {remaining.Minutes:D2}m"
-                : $"expires in {remaining.Minutes}m";
+            return remaining <= TimeSpan.Zero ? "expired" : $"expires in {RelativeTime.Format(remaining)}";
         }
     }
 

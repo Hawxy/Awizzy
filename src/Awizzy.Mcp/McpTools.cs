@@ -80,8 +80,8 @@ public class McpTools(
         CancellationToken ct) =>
         dispatcher.InvokeAsync(async () =>
         {
-            var session = ResolveSession(account, role);
-            EnsureControllable(session);
+            var session = McpSessionLookup.Resolve(state.Workspace, account, role);
+            McpSessionLookup.EnsureControllable(state.Workspace, session);
             try
             {
                 await sessionManager.StartSessionAsync(session.Id, ct);
@@ -102,8 +102,8 @@ public class McpTools(
         CancellationToken ct) =>
         dispatcher.InvokeAsync(async () =>
         {
-            var session = ResolveSession(account, role);
-            EnsureControllable(session);
+            var session = McpSessionLookup.Resolve(state.Workspace, account, role);
+            McpSessionLookup.EnsureControllable(state.Workspace, session);
             try
             {
                 await sessionManager.StopSessionAsync(session.Id, ct);
@@ -153,8 +153,8 @@ public class McpTools(
         CancellationToken ct) =>
         dispatcher.InvokeAsync(async () =>
         {
-            var session = ResolveSession(account, role);
-            EnsureControllable(session);
+            var session = McpSessionLookup.Resolve(state.Workspace, account, role);
+            McpSessionLookup.EnsureControllable(state.Workspace, session);
             var credentials = sessionManager.GetCachedCredentials(session.Id)
                 ?? throw new McpException($"Session {session.DisplayName} is not active; start it first with start_session.");
 
@@ -170,16 +170,7 @@ public class McpTools(
 
     private SessionInfo ToInfo(AwsSession s) => new(
         s.AccountId, s.AccountName, s.RoleName, s.ProfileName, s.Region,
-        s.State.ToString(), s.CredentialsExpireAt, s.ErrorMessage, IsControlDisabled(s));
-
-    private bool IsControlDisabled(AwsSession session) =>
-        McpSessionLookup.IsControlDisabled(state.Workspace, session);
-
-    private void EnsureControllable(AwsSession session) =>
-        McpSessionLookup.EnsureControllable(state.Workspace, session);
-
-    private AwsSession ResolveSession(string account, string role) =>
-        McpSessionLookup.Resolve(state.Workspace, account, role);
+        s.State.ToString(), s.CredentialsExpireAt, s.ErrorMessage, McpSessionLookup.IsControlDisabled(state.Workspace, s));
 
     private SsoIntegration ResolveIntegration(string alias) =>
         state.Workspace.Integrations.FirstOrDefault(i =>

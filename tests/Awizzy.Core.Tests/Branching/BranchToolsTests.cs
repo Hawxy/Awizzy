@@ -45,7 +45,7 @@ public class BranchToolsTests
     [Test]
     public async Task GetBranchConnection_ExcludedRole_RefusesEvenIfOptedIn()
     {
-        _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
+        EnableBranching();
         _workspace.Settings.McpExcludedRoles.Add(_session.RoleKey);
 
         await Assert.That(async () => await _tools.GetBranchConnection(
@@ -56,7 +56,7 @@ public class BranchToolsTests
     [Test]
     public async Task CreateBranch_OptedIn_PassesTtlAndWrapsErrors()
     {
-        _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
+        EnableBranching();
         _branches.CreateBranchAsync(_session.Id, Arg.Any<BranchCreateOptions>(), Arg.Any<CancellationToken>())
             .Returns<BranchCreateResult>(_ => throw new ArgumentException("Branch TTL of 48h exceeds the 24h maximum set in Awizzy."));
 
@@ -72,7 +72,7 @@ public class BranchToolsTests
     [Test]
     public async Task CreateBranch_ExistingSameName_ReportsAlreadyExisted()
     {
-        _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
+        EnableBranching();
         var owner = _workspace.Settings.InstallationId;
         _branches.CreateBranchAsync(_session.Id, Arg.Any<BranchCreateOptions>(), Arg.Any<CancellationToken>())
             .Returns(new BranchCreateResult(Model("feature-x", owner: owner), Created: false));
@@ -86,7 +86,7 @@ public class BranchToolsTests
     [Test]
     public async Task CreateBranch_OtherOwnBranches_TellsAgentToReuseOrAsk()
     {
-        _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
+        EnableBranching();
         _branches.CreateBranchAsync(_session.Id, Arg.Any<BranchCreateOptions>(), Arg.Any<CancellationToken>())
             .Returns<BranchCreateResult>(_ => throw new ExistingBranchesException(Cluster, [Model("feature-a")]));
 
@@ -97,7 +97,7 @@ public class BranchToolsTests
     [Test]
     public async Task CreateBranch_AllowAdditional_PassedThrough()
     {
-        _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
+        EnableBranching();
         _branches.CreateBranchAsync(_session.Id, Arg.Any<BranchCreateOptions>(), Arg.Any<CancellationToken>())
             .Returns(new BranchCreateResult(Model("feature-b"), Created: true));
 
@@ -125,7 +125,7 @@ public class BranchToolsTests
     [Test]
     public async Task GetBranchConnection_ReportsTunnelRoute()
     {
-        _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
+        EnableBranching();
         var branch = Model("feature-x");
         _branches.ConnectAsync(_session.Id, Region, Cluster, "feature-x", "app", Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new BranchConnection(
@@ -140,4 +140,6 @@ public class BranchToolsTests
         await Assert.That(result.BranchEndpoint).IsEqualTo(branch.Endpoint!);
         await Assert.That(result.Password).IsEqualTo("token");
     }
+
+    private void EnableBranching() => _workspace.Settings.BranchingEnabledRoles.Add(_session.RoleKey);
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Amazon.EC2.Model;
 using Amazon.RDS.Model;
@@ -27,7 +28,10 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     private readonly IPortForwardTunnelFactory _tunnelFactory;
     private readonly ILogger<BranchConnectivity> _logger;
     private readonly Dictionary<string, OpenTunnel> _tunnels = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly Lock _lock = new();
+
+    /// <summary>VPC ids by (account, region, DB subnet group); a subnet group never changes VPC.</summary>
+    private readonly ConcurrentDictionary<(string Account, string Region, string SubnetGroup), string> _vpcIds = new();
 
     private sealed record OpenTunnel(BranchTunnelInfo Info, IBranchTunnel Tunnel);
 
@@ -54,15 +58,8 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     {
         get
         {
-            _lock.Wait();
-            try
-            {
+            lock (_lock)
                 return _tunnels.Values.Select(t => t.Info).ToList();
-            }
-            finally
-            {
-                _lock.Release();
-            }
         }
     }
 
@@ -97,8 +94,7 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     private async Task<BranchTunnelInfo?> GetOpenTunnelAsync(Guid sessionId, string branchArn, string? bastionInstanceId)
     {
         OpenTunnel? stale;
-        await _lock.WaitAsync();
-        try
+        lock (_lock)
         {
             if (!_tunnels.TryGetValue(branchArn, out var open) || open.Info.SessionId != sessionId)
                 return null;
@@ -107,10 +103,6 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
                 return open.Info;
             _tunnels.Remove(branchArn);
             stale = open;
-        }
-        finally
-        {
-            _lock.Release();
         }
 
         await stale.Tunnel.DisposeAsync();
@@ -121,25 +113,19 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     private async Task<BranchRoute> OpenTunnelAsync(
         Guid sessionId, string region, AuroraBranch branch, string endpoint, string? requestedBastion, CancellationToken ct)
     {
-        var credentials = _sessionManager.GetCachedCredentials(sessionId)
-                          ?? throw new InvalidOperationException("The session is not active; start it first.");
-        var bastion = await ResolveBastionAsync(sessionId, credentials, region, branch, requestedBastion, ct);
+        var (session, credentials) = _state.RequireActive(_sessionManager, sessionId);
+        var bastion = await ResolveBastionAsync(session, credentials, region, branch, requestedBastion, ct);
 
         // The bastion resolves the endpoint inside the VPC, so no local DNS lookup is needed.
         var tunnel = await _tunnelFactory.StartAsync(
             new PortForwardOptions(sessionId, region, bastion, endpoint, branch.Port), ct);
-        var info = new BranchTunnelInfo(sessionId, branch.Arn, branch.Name, bastion, tunnel.LocalPort, branch.ExpiresAt);
+        var info = new BranchTunnelInfo(sessionId, branch.Arn, bastion, tunnel.LocalPort);
 
         OpenTunnel? replaced;
-        await _lock.WaitAsync(ct);
-        try
+        lock (_lock)
         {
             _tunnels.Remove(branch.Arn, out replaced);
             _tunnels[branch.Arn] = new OpenTunnel(info, tunnel);
-        }
-        finally
-        {
-            _lock.Release();
         }
 
         if (replaced is not null)
@@ -152,16 +138,16 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     /// then remembering it for the VPC), or the one saved for the VPC. With neither, fails with
     /// the VPC's SSM-online instances so the caller can ask the user which one to use.</summary>
     private async Task<string> ResolveBastionAsync(
-        Guid sessionId, RoleCredentialSet credentials, string region, AuroraBranch branch,
+        AwsSession session, RoleCredentialSet credentials, string region, AuroraBranch branch,
         string? requestedBastion, CancellationToken ct)
     {
-        var vpcId = await GetVpcIdAsync(credentials, region, branch, ct);
+        var vpcId = await GetVpcIdAsync(session, credentials, region, branch, ct);
         var settings = _state.Workspace.Settings;
 
         if (requestedBastion is { Length: > 0 })
         {
             await EnsureUsableBastionAsync(credentials, region, vpcId, requestedBastion, ct);
-            await RememberBastionAsync(sessionId, region, vpcId, requestedBastion);
+            await RememberBastionAsync(session, region, vpcId, requestedBastion);
             return requestedBastion;
         }
 
@@ -181,18 +167,23 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     }
 
     private async Task<string> GetVpcIdAsync(
-        RoleCredentialSet credentials, string region, AuroraBranch branch, CancellationToken ct)
+        AwsSession session, RoleCredentialSet credentials, string region, AuroraBranch branch, CancellationToken ct)
     {
         if (branch.SubnetGroup is not { Length: > 0 } subnetGroup)
             throw new InvalidOperationException($"Branch '{branch.Name}' reports no DB subnet group, so its VPC is unknown.");
+
+        var key = (session.AccountId, region, subnetGroup);
+        if (_vpcIds.TryGetValue(key, out var cached))
+            return cached;
 
         using var rds = _clients.CreateRdsClient(credentials, region);
         var groups = await rds.DescribeDBSubnetGroupsAsync(
             new DescribeDBSubnetGroupsRequest { DBSubnetGroupName = subnetGroup }, ct);
         var vpcId = groups.DBSubnetGroups?.FirstOrDefault()?.VpcId;
-        return string.IsNullOrEmpty(vpcId)
-            ? throw new InvalidOperationException($"Could not determine the VPC of DB subnet group '{subnetGroup}'.")
-            : vpcId;
+        if (string.IsNullOrEmpty(vpcId))
+            throw new InvalidOperationException($"Could not determine the VPC of DB subnet group '{subnetGroup}'.");
+        _vpcIds[key] = vpcId;
+        return vpcId;
     }
 
     private async Task EnsureUsableBastionAsync(
@@ -209,20 +200,19 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
                     $"Instance {instanceId} is in VPC {instance.VpcId}, but the branch is in VPC {vpcId}.");
         }
 
-        if (!await IsOnlineAsync(credentials, region, [instanceId], ct))
+        if (!(await GetOnlineIdsAsync(credentials, region, [instanceId], ct)).Contains(instanceId))
             throw new InvalidOperationException(
                 $"Instance {instanceId} is not online in Systems Manager; check its SSM agent and instance profile.");
     }
 
-    private async Task RememberBastionAsync(Guid sessionId, string region, string vpcId, string instanceId)
+    private async Task RememberBastionAsync(AwsSession session, string region, string vpcId, string instanceId)
     {
         var settings = _state.Workspace.Settings;
         var existing = settings.BranchBastions.FirstOrDefault(b => string.Equals(b.VpcId, vpcId, StringComparison.Ordinal));
         if (existing?.InstanceId == instanceId)
             return;
 
-        var session = _state.Workspace.Sessions.FirstOrDefault(s => s.Id == sessionId);
-        var description = session is null ? region : $"{session.AccountName} ({session.AccountId}), {region}";
+        var description = $"{session.AccountName} ({session.AccountId}), {region}";
         settings.BranchBastions.RemoveAll(b => string.Equals(b.VpcId, vpcId, StringComparison.Ordinal));
         settings.BranchBastions.Add(new BranchBastion(vpcId, instanceId, description));
         try
@@ -258,23 +248,15 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
         if (running.Count == 0)
             return [];
 
-        using var ssm = _clients.CreateSsmClient(credentials, region);
-        var online = await ssm.DescribeInstanceInformationAsync(new DescribeInstanceInformationRequest
-        {
-            Filters =
-            [
-                new InstanceInformationStringFilter { Key = "InstanceIds", Values = running.Select(r => r.Id).ToList() },
-                new InstanceInformationStringFilter { Key = "PingStatus", Values = ["Online"] },
-            ],
-        }, ct);
-        var onlineIds = (online.InstanceInformationList ?? []).Select(i => i.InstanceId).ToHashSet(StringComparer.Ordinal);
+        var onlineIds = await GetOnlineIdsAsync(credentials, region, running.Select(r => r.Id).ToList(), ct);
         return running
             .Where(r => onlineIds.Contains(r.Id))
             .Select(r => new BastionCandidate(r.Id, r.Name))
             .ToList();
     }
 
-    private async Task<bool> IsOnlineAsync(
+    /// <summary>Which of the instances are online in Systems Manager.</summary>
+    private async Task<HashSet<string>> GetOnlineIdsAsync(
         RoleCredentialSet credentials, string region, List<string> instanceIds, CancellationToken ct)
     {
         using var ssm = _clients.CreateSsmClient(credentials, region);
@@ -286,21 +268,14 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
                 new InstanceInformationStringFilter { Key = "PingStatus", Values = ["Online"] },
             ],
         }, ct);
-        return online.InstanceInformationList is { Count: > 0 };
+        return (online.InstanceInformationList ?? []).Select(i => i.InstanceId).ToHashSet(StringComparer.Ordinal);
     }
 
     public async Task CloseAsync(string branchArn)
     {
         OpenTunnel? removed;
-        await _lock.WaitAsync();
-        try
-        {
+        lock (_lock)
             _tunnels.Remove(branchArn, out removed);
-        }
-        finally
-        {
-            _lock.Release();
-        }
 
         if (removed is null)
             return;
@@ -311,15 +286,8 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     private async Task CloseSessionTunnelsAsync(Guid sessionId)
     {
         List<string> arns;
-        await _lock.WaitAsync();
-        try
-        {
+        lock (_lock)
             arns = _tunnels.Values.Where(t => t.Info.SessionId == sessionId).Select(t => t.Info.BranchArn).ToList();
-        }
-        finally
-        {
-            _lock.Release();
-        }
 
         foreach (var arn in arns)
             await CloseAsync(arn);
@@ -344,15 +312,10 @@ public sealed class BranchConnectivity : IBranchConnectivity, IAsyncDisposable
     {
         _sessionManager.SessionChanged -= OnSessionChanged;
         List<OpenTunnel> all;
-        await _lock.WaitAsync();
-        try
+        lock (_lock)
         {
             all = [.. _tunnels.Values];
             _tunnels.Clear();
-        }
-        finally
-        {
-            _lock.Release();
         }
 
         foreach (var tunnel in all)

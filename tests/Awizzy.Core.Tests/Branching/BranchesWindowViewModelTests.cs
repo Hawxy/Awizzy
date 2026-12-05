@@ -43,10 +43,10 @@ public class BranchesWindowViewModelTests
     private Guid Owner => _workspace.Settings.InstallationId;
 
     private AuroraBranch Mine(string name, string status = "available") =>
-        AuroraBranchService.ToModel(Branch(name, status: status, owner: Owner));
+        Model(name, status: status, owner: Owner);
 
     private static AuroraBranch Theirs(string name) =>
-        AuroraBranchService.ToModel(Branch(name, owner: Guid.NewGuid()));
+        Model(name, owner: Guid.NewGuid());
 
     private async Task LoadAsync(params AuroraBranch[] branches)
     {
@@ -66,7 +66,7 @@ public class BranchesWindowViewModelTests
     [Test]
     public async Task Load_SelectsClusterAndListsOwnBranchesFirst()
     {
-        await LoadAsync(Theirs("alpha"), Mine("zeta"), AuroraBranchService.ToModel(Branch("manual", createdByAwizzy: false)));
+        await LoadAsync(Theirs("alpha"), Mine("zeta"), Model("manual", createdByAwizzy: false));
 
         await Assert.That(_viewModel.SelectedCluster).IsEqualTo(Cluster);
         await Assert.That(_viewModel.Branches.Select(b => b.Name)).IsEquivalentTo(
@@ -217,7 +217,7 @@ public class BranchesWindowViewModelTests
 
         _viewModel.NewBranchName = "shared";
         await Assert.That(_viewModel.CreateButtonText).IsEqualTo("Create");
-        await Assert.That(_viewModel.NameHint).Contains("don't own");
+        await Assert.That(_viewModel.NameHint).Contains("belongs to someone else");
 
         _viewModel.NewBranchName = "fresh";
         await Assert.That(_viewModel.NameHint).IsNull();
@@ -337,7 +337,7 @@ public class BranchesWindowViewModelTests
         await LoadAsync(Mine("feature-x"));
         var branch = _viewModel.Branches[0];
         _connectivity.Tunnels.Returns(
-            [new BranchTunnelInfo(_session.Id, branch.Arn, branch.Name, Bastion, 50123, null)]);
+            [new BranchTunnelInfo(_session.Id, branch.Arn, Bastion, 50123)]);
 
         _connectivity.TunnelsChanged += Raise.Event();
 

@@ -1,6 +1,7 @@
 using Awizzy.Core.Abstractions;
 using Awizzy.Core.Models;
 using Awizzy.Core.Services;
+using Amazon.RDS;
 
 namespace Awizzy.App;
 
@@ -12,10 +13,10 @@ public class DemoBranchService(WorkspaceState state, TimeProvider time) : IAuror
 
     private List<AuroraBranch> Branches => _branches ??=
     [
-        Branch("fix-orders-migration", "available", Owner, TimeSpan.FromHours(20)),
-        Branch("load-test", "creating", Owner, TimeSpan.FromHours(24)),
-        Branch("jt-experiment", "available", Guid.NewGuid().ToString(), TimeSpan.FromHours(5)),
-        Branch("analytics-sandbox", "available", null, TimeSpan.FromDays(6), createdByAwizzy: false),
+        Branch("fix-orders-migration", BranchStatus.Available.Value, Owner, TimeSpan.FromHours(20)),
+        Branch("load-test", BranchStatus.Creating.Value, Owner, BranchTtl.Default),
+        Branch("jt-experiment", BranchStatus.Available.Value, Guid.NewGuid().ToString(), TimeSpan.FromHours(5)),
+        Branch("analytics-sandbox", BranchStatus.Available.Value, null, TimeSpan.FromDays(6)),
     ];
 
     private string Owner => state.Workspace.Settings.InstallationId.ToString();
@@ -29,8 +30,8 @@ public class DemoBranchService(WorkspaceState state, TimeProvider time) : IAuror
         await Task.Delay(300, ct);
         for (var i = 0; i < Branches.Count; i++)
         {
-            if (Branches[i].Status == "creating" && Branches[i].CreatedAt < time.GetUtcNow().AddSeconds(-20))
-                Branches[i] = Branches[i] with { Status = "available" };
+            if (Branches[i].Status == BranchStatus.Creating.Value && Branches[i].CreatedAt < time.GetUtcNow().AddSeconds(-20))
+                Branches[i] = Branches[i] with { Status = BranchStatus.Available.Value };
         }
 
         return Branches.Where(b => cluster is null || b.ClusterIdentifier == cluster).ToList();
@@ -40,21 +41,14 @@ public class DemoBranchService(WorkspaceState state, TimeProvider time) : IAuror
         Guid sessionId, BranchCreateOptions options, CancellationToken ct = default)
     {
         await Task.Delay(500, ct);
-        var installationId = state.Workspace.Settings.InstallationId;
         var existing = Branches.Where(b => b.ClusterIdentifier == options.Cluster).ToList();
-        var sameName = existing.FirstOrDefault(b => string.Equals(b.Name, options.Name, StringComparison.OrdinalIgnoreCase));
-        if (sameName is not null)
+        if (BranchReuse.Resolve(existing, options.Cluster, options.Name, state.Workspace.Settings.InstallationId,
+                options.AllowAdditional) is { } reused)
         {
-            return sameName.IsOwnedBy(installationId)
-                ? new BranchCreateResult(sameName, Created: false)
-                : throw new InvalidOperationException($"A branch named '{sameName.Name}' belongs to someone else; choose another name.");
+            return new BranchCreateResult(reused, Created: false);
         }
 
-        var mine = existing.Where(b => b.IsOwnedBy(installationId) && !b.IsGone).ToList();
-        if (!options.AllowAdditional && mine.Count > 0)
-            throw new ExistingBranchesException(options.Cluster, mine);
-
-        var branch = Branch(options.Name, "creating", Owner, options.Ttl ?? TimeSpan.FromHours(24), options.Cluster);
+        var branch = Branch(options.Name, BranchStatus.Creating.Value, Owner, options.Ttl ?? BranchTtl.Default, options.Cluster);
         Branches.Add(branch);
         return new BranchCreateResult(branch, Created: true);
     }
@@ -65,7 +59,7 @@ public class DemoBranchService(WorkspaceState state, TimeProvider time) : IAuror
         await Task.Delay(300, ct);
         var existing = Branches.First(b => b.Name == branch && b.ClusterIdentifier == cluster);
         Branches.Remove(existing);
-        return existing with { Status = "deleting" };
+        return existing with { Status = BranchStatus.Deleting.Value };
     }
 
     public async Task<BranchConnection> ConnectAsync(
@@ -80,13 +74,12 @@ public class DemoBranchService(WorkspaceState state, TimeProvider time) : IAuror
     }
 
     private AuroraBranch Branch(
-        string name, string status, string? owner, TimeSpan ttl, string cluster = Cluster, bool createdByAwizzy = true)
+        string name, string status, string? owner, TimeSpan ttl, string cluster = Cluster)
     {
         var now = time.GetUtcNow();
         return new AuroraBranch(
-            name, $"arn:aws:rds:us-east-2:111111111111:branch:{cluster}/{name}", cluster,
-            $"arn:aws:rds:us-east-2:111111111111:cluster:{cluster}", status,
+            name, $"arn:aws:rds:us-east-2:111111111111:branch:{cluster}/{name}", cluster, status,
             $"{name}.branch-demo.us-east-2.rds.amazonaws.com", 5432, "db-private", IamAuthEnabled: true,
-            CreatedAt: now, ExpiresAt: now + ttl, CreatedByAwizzy: createdByAwizzy || owner is not null, Owner: owner);
+            CreatedAt: now, ExpiresAt: now + ttl, CreatedByAwizzy: owner is not null, Owner: owner);
     }
 }

@@ -32,7 +32,7 @@ public class AppSettings
     public List<string> BranchingEnabledRoles { get; set; } = [];
 
     /// <summary>Longest TTL Awizzy will request for a new branch.</summary>
-    public TimeSpan MaxBranchTtl { get; set; } = TimeSpan.FromHours(24);
+    public TimeSpan MaxBranchTtl { get; set; } = BranchTtl.Default;
 
     public BranchConnectivityMode BranchConnectivity { get; set; } = BranchConnectivityMode.Auto;
 

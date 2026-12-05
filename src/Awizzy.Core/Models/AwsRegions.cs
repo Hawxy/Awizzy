@@ -21,4 +21,7 @@ public static class AwsRegions
 
     /// <summary>Regions where Aurora PostgreSQL branching is available (preview).</summary>
     public static readonly IReadOnlyList<string> AuroraBranching = ["us-east-2", "eu-central-1", "ap-south-1"];
+
+    /// <summary><see cref="AuroraBranching"/> as text, for attribute descriptions.</summary>
+    public const string AuroraBranchingText = "us-east-2, eu-central-1 and ap-south-1";
 }

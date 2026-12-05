@@ -73,7 +73,8 @@
                 <ComboBox Grid.Column="0" ItemsSource="{Binding BranchConnectivityModes}"
                           SelectedItem="{Binding BranchConnectivity}" HorizontalAlignment="Stretch" />
                 <NumericUpDown Grid.Column="1" Value="{Binding MaxBranchTtlHours}"
-                               Minimum="1" Maximum="2160" Increment="1" FormatString="0" />
+                               Minimum="{x:Static vm:SettingsDialogViewModel.MinBranchTtlHours}"
+                               Maximum="{x:Static vm:SettingsDialogViewModel.MaxAllowedBranchTtlHours}" Increment="1" FormatString="0" />
             </Grid>
             <TextBlock Text="Auto connects directly when the VPC is reachable (Twingate, VPN) and otherwise forwards a local port through SSM on the bastion host set for the VPC below (requires the Session Manager plugin). The number is the longest TTL, in hours, Awizzy will request for a new branch."
                        FontSize="12" Opacity="0.7" TextWrapping="Wrap" />

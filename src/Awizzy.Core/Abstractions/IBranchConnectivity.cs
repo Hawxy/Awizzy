@@ -2,13 +2,7 @@ using Awizzy.Core.Models;
 
 namespace Awizzy.Core.Abstractions;
 
-public record BranchTunnelInfo(
-    Guid SessionId,
-    string BranchArn,
-    string BranchName,
-    string BastionInstanceId,
-    int LocalPort,
-    DateTimeOffset? ExpiresAt);
+public record BranchTunnelInfo(Guid SessionId, string BranchArn, string BastionInstanceId, int LocalPort);
 
 /// <summary>Resolves how this machine reaches a branch endpoint: directly (Twingate, VPN),
 /// or through an SSM port-forwarding session on the bastion host chosen for the cluster's VPC.</summary>
