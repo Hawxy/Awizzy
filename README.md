@@ -10,7 +10,7 @@ local MCP server so AI tools (Claude Code, Codex, Cursor, ...) can manage sessio
 
 ## Platforms
 
-- **Windows** (x64) - secrets protected with DPAPI.
+- **Windows** (x64 and ARM64) - secrets protected with DPAPI.
 - **macOS** (Apple Silicon) - secrets protected with an AES-256 key held in the login
   Keychain. Builds are currently unsigned: on first launch, right-click the app and
   choose Open (or run `xattr -dr com.apple.quarantine "/Applications/Awizzy.app"`).
